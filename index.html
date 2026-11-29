@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRAME IMMO</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bleu:#12275a;--orange:#f58220;--gris:#f3f5f9;--bord:#dde2ec;--txt:#1b2236;--ok:#1f9d55;--ko:#d64545}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--gris);color:var(--txt)}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--bleu);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:600}
+.btn.or{background:var(--orange)}.btn.ghost{background:#fff;color:var(--bleu);border:1px solid var(--bord)}
+.btn.red{background:var(--ko)}.btn.sm{padding:6px 10px;font-size:13px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bord);border-radius:8px;font:inherit;background:#fff}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+#login{max-width:380px;margin:8vh auto;background:#fff;padding:28px;border-radius:14px;box-shadow:0 6px 24px #0001}
+.brand{font-weight:800;font-size:22px;color:var(--bleu)}.brand b{color:var(--orange)}
+#app{display:none;min-height:100vh}
+aside{position:fixed;inset:0 auto 0 0;width:240px;background:var(--bleu);color:#fff;padding:16px 0;overflow:auto;transition:transform .2s;z-index:20}
+aside .brand{color:#fff;padding:0 20px 14px}
+aside a{display:block;padding:11px 20px;color:#cdd6ee;text-decoration:none;font-size:15px}
+aside a.on,aside a:hover{background:#ffffff18;color:#fff;border-left:4px solid var(--orange);padding-left:16px}
+main{margin-left:240px;padding:20px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.top h1{margin:0;font-size:22px;flex:1}
+#burger{display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:20px}
+.card{background:#fff;border-radius:12px;padding:14px;border-top:4px solid var(--orange);box-shadow:0 1px 4px #0001}
+.card small{color:#667}.card .v{font-size:20px;font-weight:800;color:var(--bleu);margin-top:4px}
+.panel{background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px #0001;margin-bottom:16px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--bord);white-space:nowrap}
+th{color:#667;font-size:12px;text-transform:uppercase}
+.tag{padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#e8ecf5}
+.tag.ok{background:#dff5e8;color:var(--ok)}.tag.ko{background:#fde3e3;color:var(--ko)}.tag.wa{background:#ffeedb;color:#b85d00}
+dialog{border:0;border-radius:14px;padding:22px;width:min(560px,94vw);max-height:90vh}
+dialog::backdrop{background:#0007}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--bleu);color:#fff;padding:12px 18px;border-radius:10px;display:none;z-index:99;max-width:90vw}
+#toast.err{background:var(--ko)}
+@media(max-width:800px){aside{transform:translateX(-100%)}aside.open{transform:none}main{margin-left:0;padding:14px}#burger{display:inline-block}.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="brand">DRAME <b>IMMO</b></div>
+  <p style="color:#667">Connectez-vous pour gérer vos biens.</p>
+  <form id="lf">
+    <label>Adresse e-mail</label><input type="email" id="le" required autocomplete="username">
+    <label>Mot de passe</label><input type="password" id="lp" required autocomplete="current-password">
+    <p style="margin:16px 0 8px"><button class="btn" style="width:100%">Se connecter</button></p>
+  </form>
+  <a href="#" id="forgot" style="font-size:13px;color:var(--bleu)">Mot de passe oublié ?</a>
+</div>
+
+<div id="app">
+  <aside id="side">
+    <div class="brand">DRAME <b>IMMO</b></div>
+    <nav id="nav"></nav>
+  </aside>
+  <main>
+    <div class="top">
+      <button class="btn ghost" id="burger">☰</button>
+      <h1 id="title"></h1>
+      <span id="who" style="font-size:13px;color:#667"></span>
+      <button class="btn ghost sm" id="logout">Déconnexion</button>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<dialog id="dlg"></dialog>
+<div id="toast"></div>
+
+<script>
+const SB_URL='https://uotjrinvetybbowkodxv.supabase.co';
+const SB_KEY='sb_publishable_zqhWKeQvP8NbvNVTf3ZQGQ_h3rSXEIa';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+let me=null;
+
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fcfa=n=>new Intl.NumberFormat('fr-FR').format(Math.round(n||0))+' FCFA';
+const fdate=d=>d?new Date(d).toLocaleDateString('fr-FR'):'—';
+const mois=d=>new Date(d).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+const isAdmin=()=>me?.role==='admin';
+const canWrite=()=>['admin','agent'].includes(me?.role);
+
+function toast(msg,err){const t=$('#toast');t.textContent=msg;t.className=err?'err':'';t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3800)}
+function frErr(e){const m=e?.message||String(e);
+  if(/foreign key/i.test(m))return"Suppression impossible : cet élément est utilisé ailleurs.";
+  if(/duplicate|unique/i.test(m))return"Cet enregistrement existe déjà (référence ou logement déjà utilisé).";
+  if(/row-level security|permission/i.test(m))return"Action non autorisée pour votre rôle.";
+  return m}
+async function run(p,okMsg){try{const r=await p;if(r.error)throw r.error;if(okMsg)toast(okMsg);return r.data??true}catch(e){toast(frErr(e),true);return null}}
+
+/* ---------- Authentification ---------- */
+$('#lf').onsubmit=async e=>{e.preventDefault();
+  const {error}=await sb.auth.signInWithPassword({email:$('#le').value.trim(),password:$('#lp').value});
+  if(error)return toast('E-mail ou mot de passe incorrect.',true);boot()};
+$('#forgot').onclick=async e=>{e.preventDefault();const em=$('#le').value.trim();
+  if(!em)return toast("Saisissez d'abord votre adresse e-mail.",true);
+  const {error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.href.split('#')[0]});
+  error?toast(error.message,true):toast('E-mail de réinitialisation envoyé.')};
+$('#logout').onclick=async()=>{await sb.auth.signOut();location.hash='';location.reload()};
+$('#burger').onclick=()=>$('#side').classList.toggle('open');
+
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session){$('#login').style.display='';$('#app').style.display='none';return}
+  const {data:p}=await sb.from('profiles').select('*').eq('id',session.user.id).single();
+  if(!p||!p.active){await sb.auth.signOut();toast("Compte inactif ou profil introuvable.",true);return}
+  me=p;$('#login').style.display='none';$('#app').style.display='block';
+  $('#who').textContent=`${p.full_name} · ${p.role}`;route()}
+
+/* ---------- Navigation ---------- */
+const MENU=[['dashboard','Tableau de bord'],['immeubles','Immeubles'],['logements','Logements'],['locataires','Locataires'],
+['paiements','Paiements'],['arrieres','Arriérés et impayés'],['recus','Reçus'],['contrats','Contrats'],['depenses','Dépenses'],
+['rapports','Rapports financiers'],['notifications','Notifications'],['utilisateurs','Utilisateurs'],['parametres','Paramètres']];
+const PAGES={dashboard:pDashboard,immeubles:pBuildings,logements:pUnits,locataires:pTenants,arrieres:pArrears,paiements:pPayments};
+function route(){
+  const h=(location.hash.slice(1)||'dashboard').split('/');const key=h[0];
+  $('#nav').innerHTML=MENU.map(([k,l])=>`<a href="#${k}" class="${k===key?'on':''}">${l}</a>`).join('');
+  $('#side').classList.remove('open');
+  $('#title').textContent=(MENU.find(m=>m[0]===key)||['',''])[1];
+  if(key==='locataires'&&h[1])return pTenantDetail(h[1]);
+  (PAGES[key]||pSoon)(key)}
+window.onhashchange=()=>me&&route();
+function pSoon(){$('#view').innerHTML=`<div class="panel"><b>Module prévu dans une prochaine phase.</b><p>Les tables correspondantes existent déjà dans la base ; l'écran sera ajouté ensuite.</p></div>`}
+
+/* ---------- Formulaires modaux ---------- */
+function openForm({title,fields,values={},submit='Enregistrer',onSubmit,extra}){
+  const d=$('#dlg');
+  d.innerHTML=`<h3 style="margin-top:0">${esc(title)}</h3><form id="mf"><div class="grid2">${fields.map(f=>{
+    const v=values[f.name]??f.default??'';const req=f.required?'required':'';
+    let inp;
+    if(f.type==='select')inp=`<select name="${f.name}" ${req}><option value="">— Choisir —</option>${f.options.map(o=>`<option value="${esc(o.v)}" ${String(o.v)===String(v)?'selected':''}>${esc(o.l)}</option>`).join('')}</select>`;
+    else if(f.type==='textarea')inp=`<textarea name="${f.name}" rows="2" ${req}>${esc(v)}</textarea>`;
+    else inp=`<input name="${f.name}" type="${f.type||'text'}" value="${esc(v)}" ${req} ${f.min!=null?`min="${f.min}"`:''} ${f.max!=null?`max="${f.max}"`:''}>`;
+    return `<div style="${f.full?'grid-column:1/-1':''}"><label>${esc(f.label)}${f.required?' *':''}</label>${inp}</div>`}).join('')}</div>
+    <div class="row" style="margin-top:18px;justify-content:flex-end"><button type="button" class="btn ghost" id="mc">Annuler</button><button class="btn or">${submit}</button></div></form>`;
+  d.showModal();$('#mc').onclick=()=>d.close();
+  if(extra)extra(d);
+  $('#mf').onsubmit=async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(e.target));
+    for(const k in fd)if(fd[k]==='')fd[k]=null;
+    const btn=e.target.querySelector('.or');btn.disabled=true;
+    const ok=await onSubmit(fd);btn.disabled=false;if(ok){d.close();route()}}}
+function confirmBox(msg){return confirm(msg)}
+
+/* ---------- Tableau de bord ---------- */
+async function pDashboard(){
+  const v=$('#view');v.innerHTML='Chargement…';
+  const [s,pay,ten]=await Promise.all([
+    sb.from('dashboard_stats').select('*').single(),
+    sb.from('payments').select('amount,paid_on,method,status,leases(tenants(first_name,last_name))').order('created_at',{ascending:false}).limit(6),
+    sb.from('tenants').select('first_name,last_name,created_at').order('created_at',{ascending:false}).limit(5)]);
+  if(s.error)return v.innerHTML=`<div class="panel">Erreur : ${esc(frErr(s.error))}<br>Avez-vous exécuté schema.sql ?</div>`;
+  const d=s.data,C=(l,x)=>`<div class="card"><small>${l}</small><div class="v">${x}</div></div>`;
+  v.innerHTML=`<div class="cards">
+    ${C('Immeubles',d.buildings)}${C('Logements',d.units)}${C('Occupés',d.units_occupied)}${C('Disponibles',d.units_free)}${C('Locataires',d.tenants)}
+    ${C('Loyers attendus (mois)',fcfa(d.expected_month))}${C('Loyers encaissés (mois)',fcfa(d.collected_month))}
+    ${C('Total des arriérés',fcfa(d.total_arrears))}${C('Dépenses du mois',fcfa(d.expenses_month))}${C('Revenus du mois',fcfa(d.collected_month))}</div>
+    <div class="panel"><h3 style="margin-top:0">Derniers paiements</h3>${(pay.data||[]).length?`<table><tr><th>Locataire</th><th>Montant</th><th>Date</th><th>Mode</th></tr>${pay.data.map(p=>`<tr><td>${esc(p.leases?.tenants?.first_name)} ${esc(p.leases?.tenants?.last_name)}</td><td>${fcfa(p.amount)}</td><td>${fdate(p.paid_on)}</td><td>${esc(p.method)}${p.status==='annule'?' <span class="tag ko">annulé</span>':''}</td></tr>`).join('')}</table>`:'<p>Aucun paiement enregistré.</p>'}</div>
+    <div class="panel"><h3 style="margin-top:0">Nouveaux locataires</h3>${(ten.data||[]).length?`<table>${ten.data.map(t=>`<tr><td>${esc(t.first_name)} ${esc(t.last_name)}</td><td>${fdate(t.created_at)}</td></tr>`).join('')}</table>`:'<p>Aucun locataire.</p>'}</div>`}
+
+/* ---------- Immeubles ---------- */
+const BFIELDS=[{name:'name',label:'Nom de l\'immeuble',required:true},{name:'address',label:'Adresse',required:true},
+ {name:'owner_name',label:'Propriétaire'},{name:'owner_phone',label:'Téléphone du propriétaire'},
+ {name:'owner_email',label:'E-mail du propriétaire',type:'email'},{name:'description',label:'Description',type:'textarea',full:true}];
+async function pBuildings(){
+  const v=$('#view');const r=await run(sb.from('buildings').select('*,units(count)').order('name'));if(!r)return;
+  v.innerHTML=`<div class="row" style="margin-bottom:12px">${isAdmin()?'<button class="btn or" id="add">+ Ajouter un immeuble</button>':''}</div>
+  <div class="panel">${r.length?`<table><tr><th>Nom</th><th>Adresse</th><th>Logements</th><th>Propriétaire</th><th></th></tr>${r.map(b=>`<tr><td><b>${esc(b.name)}</b></td><td>${esc(b.address)}</td><td>${b.units?.[0]?.count??0}</td><td>${esc(b.owner_name)||'—'}</td>
+  <td class="row">${isAdmin()?`<button class="btn ghost sm" data-e="${b.id}">Modifier</button><button class="btn red sm" data-d="${b.id}">Supprimer</button>`:''}</td></tr>`).join('')}</table>`:'<p>Aucun immeuble pour le moment.</p>'}</div>`;
+  $('#add')&&($('#add').onclick=()=>openForm({title:'Nouvel immeuble',fields:BFIELDS,onSubmit:async f=>!!await run(sb.from('buildings').insert({...f,created_by:me.id}),'Immeuble ajouté.')}));
+  v.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const x=r.find(i=>i.id===b.dataset.e);
+    openForm({title:'Modifier l\'immeuble',fields:BFIELDS,values:x,onSubmit:async f=>!!await run(sb.from('buildings').update(f).eq('id',x.id),'Immeuble modifié.')})});
+  v.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!confirmBox('Supprimer cet immeuble ?'))return;
+    if(await run(sb.from('buildings').delete().eq('id',b.dataset.d),'Immeuble supprimé.'))route()})}
+
+/* ---------- Logements ---------- */
+const STAT={occupe:['Occupé','ok'],libre:['Libre','wa'],renovation:['En rénovation','']};
+async function pUnits(){
+  const v=$('#view');
+  const [u,b]=await Promise.all([run(sb.from('units').select('*,buildings(name)').order('reference')),run(sb.from('buildings').select('id,name').order('name'))]);
+  if(!u||!b)return;
+  const F=[{name:'building_id',label:'Immeuble',type:'select',required:true,options:b.map(x=>({v:x.id,l:x.name}))},
+   {name:'reference',label:'Numéro / référence',required:true},
+   {name:'unit_type',label:'Type',type:'select',required:true,options:['appartement','chambre','local commercial'].map(x=>({v:x,l:x}))},
+   {name:'floor',label:'Étage'},{name:'monthly_rent',label:'Loyer mensuel (FCFA)',type:'number',required:true,min:0},
+   {name:'status',label:'Statut',type:'select',required:true,options:[{v:'libre',l:'Libre'},{v:'occupe',l:'Occupé'},{v:'renovation',l:'En rénovation'}]},
+   {name:'description',label:'Description',type:'textarea',full:true}];
+  v.innerHTML=`<div class="row" style="margin-bottom:12px">${isAdmin()?'<button class="btn or" id="add">+ Ajouter un logement</button>':''}
+   <select id="fb" style="max-width:240px"><option value="">Tous les immeubles</option>${b.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>
+   <div class="panel" id="ul"></div>`;
+  const draw=()=>{const bid=$('#fb').value;const rows=u.filter(x=>!bid||x.building_id===bid);
+    $('#ul').innerHTML=rows.length?`<table><tr><th>Réf.</th><th>Immeuble</th><th>Type</th><th>Étage</th><th>Loyer</th><th>Statut</th><th></th></tr>${rows.map(x=>`<tr><td><b>${esc(x.reference)}</b></td><td>${esc(x.buildings?.name)}</td><td>${esc(x.unit_type)}</td><td>${esc(x.floor)||'—'}</td><td>${fcfa(x.monthly_rent)}</td><td><span class="tag ${STAT[x.status][1]}">${STAT[x.status][0]}</span></td>
+     <td class="row">${isAdmin()?`<button class="btn ghost sm" data-e="${x.id}">Modifier</button><button class="btn red sm" data-d="${x.id}">Supprimer</button>`:''}</td></tr>`).join('')}</table>`:'<p>Aucun logement.</p>';
+    $('#ul').querySelectorAll('[data-e]').forEach(el=>el.onclick=()=>{const x=u.find(i=>i.id===el.dataset.e);
+      openForm({title:'Modifier le logement',fields:F,values:x,onSubmit:async f=>!!await run(sb.from('units').update(f).eq('id',x.id),'Logement modifié.')})});
+    $('#ul').querySelectorAll('[data-d]').forEach(el=>el.onclick=async()=>{if(!confirmBox('Supprimer ce logement ?'))return;
+      if(await run(sb.from('units').delete().eq('id',el.dataset.d),'Logement supprimé.'))route()})};
+  draw();$('#fb').onchange=draw;
+  $('#add')&&($('#add').onclick=()=>{if(!b.length)return toast("Créez d'abord un immeuble.",true);
+    openForm({title:'Nouveau logement',fields:F,values:{status:'libre'},onSubmit:async f=>!!await run(sb.from('units').insert(f),'Logement ajouté.')})})}
+
+/* ---------- Locataires ---------- */
+const LST={a_jour:['À jour','ok'],partiel:['Paiement partiel','wa'],en_retard:['En retard','ko'],arrieres:['En arriérés','ko']};
+async function pTenants(){
+  const v=$('#view');
+  const [t,ls]=await Promise.all([
+    run(sb.from('tenants').select('*,leases(id,active,monthly_rent,units(reference,buildings(name)))').order('last_name')),
+    run(sb.from('lease_status').select('*'))]);
+  if(!t)return;const st=Object.fromEntries((ls||[]).map(x=>[x.tenant_id,x]));
+  v.innerHTML=`<div class="row" style="margin-bottom:12px">${canWrite()?'<button class="btn or" id="add">+ Nouveau locataire</button>':''}
+   <input id="q" placeholder="Rechercher : nom, téléphone, immeuble, logement…" style="max-width:380px"></div><div class="panel" id="tl"></div>`;
+  const draw=()=>{const q=$('#q').value.toLowerCase();
+    const rows=t.filter(x=>{const l=x.leases?.find(l=>l.active);
+      return !q||[x.first_name,x.last_name,x.phone,x.whatsapp,l?.units?.reference,l?.units?.buildings?.name].join(' ').toLowerCase().includes(q)});
+    $('#tl').innerHTML=rows.length?`<table><tr><th>Locataire</th><th>Téléphone</th><th>Logement</th><th>Loyer</th><th>Arriérés</th><th>Statut</th></tr>${rows.map(x=>{
+      const l=x.leases?.find(l=>l.active),s=st[x.id];
+      return `<tr style="cursor:pointer" onclick="location.hash='locataires/${x.id}'"><td><b>${esc(x.last_name)} ${esc(x.first_name)}</b></td><td>${esc(x.phone)||'—'}</td>
+      <td>${l?esc(l.units?.buildings?.name)+' · '+esc(l.units?.reference):'—'}</td><td>${l?fcfa(l.monthly_rent):'—'}</td><td>${s?fcfa(s.arrears):'—'}</td>
+      <td>${s?`<span class="tag ${LST[s.status][1]}">${LST[s.status][0]}</span>`:'—'}</td></tr>`}).join('')}</table>`:'<p>Aucun locataire.</p>'};
+  draw();$('#q').oninput=draw;$('#add')&&($('#add').onclick=addTenant)}
+
+async function addTenant(){
+  const units=await run(sb.from('units').select('id,reference,monthly_rent,buildings(name)').eq('status','libre').order('reference'));
+  if(!units)return;if(!units.length)return toast("Aucun logement libre. Ajoutez ou libérez un logement d'abord.",true);
+  const F=[{name:'last_name',label:'Nom',required:true},{name:'first_name',label:'Prénom',required:true},
+   {name:'phone',label:'Téléphone',type:'tel',required:true},{name:'whatsapp',label:'WhatsApp',type:'tel'},
+   {name:'email',label:'E-mail',type:'email'},{name:'address',label:'Adresse'},
+   {name:'unit_id',label:'Logement (libre)',type:'select',required:true,full:true,options:units.map(u=>({v:u.id,l:`${u.buildings?.name} — ${u.reference}`}))},
+   {name:'start_date',label:'Date d\'entrée',type:'date',required:true,default:new Date().toISOString().slice(0,10)},
+   {name:'monthly_rent',label:'Loyer mensuel (FCFA)',type:'number',required:true,min:0},
+   {name:'deposit',label:'Caution (FCFA)',type:'number',min:0,default:0},{name:'advance',label:'Avance (FCFA)',type:'number',min:0,default:0},
+   {name:'duration_months',label:'Durée du contrat (mois)',type:'number',min:1},
+   {name:'due_day',label:'Jour d\'échéance mensuel (1-28)',type:'number',required:true,min:1,max:28,default:5}];
+  openForm({title:'Nouveau locataire',fields:F,submit:'Créer le locataire',
+   extra:d=>{d.querySelector('[name=unit_id]').onchange=e=>{const u=units.find(x=>x.id===e.target.value);if(u)d.querySelector('[name=monthly_rent]').value=u.monthly_rent}},
+   onSubmit:async f=>{
+    const tid=crypto.randomUUID(),lid=crypto.randomUUID();
+    const t=await run(sb.from('tenants').insert({id:tid,last_name:f.last_name,first_name:f.first_name,phone:f.phone,whatsapp:f.whatsapp,email:f.email,address:f.address}));
+    if(!t)return false;
+    let end=null;if(f.duration_months){const e=new Date(f.start_date);e.setMonth(e.getMonth()+Number(f.duration_months));end=e.toISOString().slice(0,10)}
+    const l=await run(sb.from('leases').insert({id:lid,tenant_id:tid,unit_id:f.unit_id,start_date:f.start_date,end_date:end,
+      duration_months:f.duration_months,monthly_rent:f.monthly_rent,due_day:f.due_day,deposit:f.deposit||0,advance:f.advance||0}),'Locataire et contrat créés.');
+    if(!l){await sb.from('tenants').delete().eq('id',tid);return false}
+    return true}})}
+
+/* ---------- Fiche locataire ---------- */
+async function pTenantDetail(id){
+  const v=$('#view');v.innerHTML='Chargement…';$('#title').textContent='Fiche locataire';
+  const {data:t,error}=await sb.from('tenants').select('*,leases(*,units(reference,buildings(name,address)))').eq('id',id).single();
+  if(error)return v.innerHTML='<div class="panel">Locataire introuvable ou accès refusé.</div>';
+  const l=t.leases.find(x=>x.active)||t.leases[0];
+  let s=null,sch=[],pay=[];
+  if(l){await sb.rpc('generate_schedules',{p_lease:l.id,p_months_ahead:0});
+    [s,sch,pay]=await Promise.all([
+      sb.from('lease_status').select('*').eq('lease_id',l.id).maybeSingle().then(r=>r.data),
+      sb.from('schedule_balances').select('*').eq('lease_id',l.id).order('period').then(r=>r.data||[]),
+      sb.from('payments').select('*,receipts(number)').eq('lease_id',l.id).order('paid_on',{ascending:false}).then(r=>r.data||[])])}
+  v.innerHTML=`<p><a href="#locataires">← Retour</a></p>
+  <div class="panel"><h2 style="margin-top:0">${esc(t.last_name)} ${esc(t.first_name)}</h2>
+   <div class="grid2"><div>📞 ${esc(t.phone)||'—'}<br>💬 ${esc(t.whatsapp)||'—'}<br>✉️ ${esc(t.email)||'—'}<br>📍 ${esc(t.address)||'—'}</div>
+   <div>${l?`🏢 ${esc(l.units?.buildings?.name)} · ${esc(l.units?.reference)}<br>Loyer : <b>${fcfa(l.monthly_rent)}</b><br>Entrée : ${fdate(l.start_date)} · Fin : ${fdate(l.end_date)}<br>Caution : ${fcfa(l.deposit)} · Avance : ${fcfa(l.advance)}`:'Aucun contrat'}</div></div></div>
+  ${s?`<div class="cards"><div class="card"><small>Statut</small><div class="v"><span class="tag ${LST[s.status][1]}">${LST[s.status][0]}</span></div></div>
+   <div class="card"><small>Mois impayés</small><div class="v">${s.months_unpaid}</div></div>
+   <div class="card"><small>Arriérés</small><div class="v">${fcfa(s.arrears)}</div></div>
+   <div class="card"><small>Solde restant</small><div class="v">${fcfa(s.balance_total)}</div></div></div>`:''}
+  ${l&&canWrite()?'<button class="btn or" id="pay" style="margin-bottom:14px">+ Enregistrer un paiement</button>':''}
+  <div class="panel"><h3 style="margin-top:0">Échéances</h3>${sch.length?`<table><tr><th>Période</th><th>Dû</th><th>Payé</th><th>Reste</th></tr>${sch.map(x=>`<tr><td>${esc(mois(x.period))}</td><td>${fcfa(x.amount_due)}</td><td>${fcfa(x.paid)}</td>
+   <td>${x.remaining>0?`<span class="tag ${new Date(x.due_date)<new Date()?'ko':'wa'}">${fcfa(x.remaining)}</span>`:'<span class="tag ok">Soldé</span>'}</td></tr>`).join('')}</table>`:'<p>Aucune échéance.</p>'}</div>
+  <div class="panel"><h3 style="margin-top:0">Historique des paiements</h3>${pay.length?`<table><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Reçu</th><th></th></tr>${pay.map(p=>`<tr><td>${fdate(p.paid_on)}</td><td>${fcfa(p.amount)}</td><td>${esc(p.method)}</td>
+   <td>${esc(p.receipts?.number||p.receipts?.[0]?.number)||'—'}</td><td>${p.status==='annule'?'<span class="tag ko">Annulé</span>':(isAdmin()?`<button class="btn red sm" data-c="${p.id}">Annuler</button>`:'')}</td></tr>`).join('')}</table>`:'<p>Aucun paiement.</p>'}</div>`;
+  $('#pay')&&($('#pay').onclick=()=>openForm({title:'Enregistrer un paiement',submit:'Valider le paiement',
+   fields:[{name:'amount',label:'Montant payé (FCFA)',type:'number',required:true,min:1,full:true},
+    {name:'paid_on',label:'Date du paiement',type:'date',required:true,default:new Date().toISOString().slice(0,10)},
+    {name:'method',label:'Mode de paiement',type:'select',required:true,options:[['especes','Espèces'],['wave','Wave'],['orange_money','Orange Money'],['virement','Virement bancaire'],['autre','Autre']].map(([v,l])=>({v,l}))},
+    {name:'reference',label:'Référence (facultatif)',full:true}],
+   onSubmit:async f=>!!await run(sb.rpc('record_payment',{p_lease:l.id,p_amount:Number(f.amount),p_paid_on:f.paid_on,p_method:f.method,p_reference:f.reference}),'Paiement enregistré et réparti sur les échéances.')}));
+  v.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{const r=prompt("Motif de l'annulation (obligatoire) :");if(!r)return;
+    if(await run(sb.rpc('cancel_payment',{p_payment:b.dataset.c,p_reason:r}),'Paiement annulé (conservé dans l\'historique).'))route()})}
+
+/* ---------- Arriérés ---------- */
+async function pArrears(){
+  const v=$('#view');
+  const r=await run(sb.from('lease_status').select('*,tenants(first_name,last_name,phone),units(reference,buildings(name))').gt('arrears',0).order('arrears',{ascending:false}));if(!r)return;
+  v.innerHTML=`<div class="panel">${r.length?`<table><tr><th>Locataire</th><th>Logement</th><th>Mois impayés</th><th>Arriérés</th><th>Statut</th></tr>${r.map(x=>`<tr style="cursor:pointer" onclick="location.hash='locataires/${x.tenant_id}'"><td><b>${esc(x.tenants?.last_name)} ${esc(x.tenants?.first_name)}</b></td>
+   <td>${esc(x.units?.buildings?.name)} · ${esc(x.units?.reference)}</td><td>${x.months_unpaid}</td><td>${fcfa(x.arrears)}</td><td><span class="tag ${LST[x.status][1]}">${LST[x.status][0]}</span></td></tr>`).join('')}</table>`:'<p>Aucun arriéré. 🎉</p>'}</div>`}
+
+/* ---------- Paiements (historique) ---------- */
+async function pPayments(){
+  const v=$('#view');
+  const r=await run(sb.from('payments').select('*,receipts(number),leases(tenants(first_name,last_name),units(reference))').order('created_at',{ascending:false}).limit(200));if(!r)return;
+  v.innerHTML=`<div class="panel">${r.length?`<table><tr><th>Date</th><th>Locataire</th><th>Logement</th><th>Montant</th><th>Mode</th><th>Reçu</th><th>Statut</th></tr>${r.map(p=>`<tr><td>${fdate(p.paid_on)}</td><td>${esc(p.leases?.tenants?.last_name)} ${esc(p.leases?.tenants?.first_name)}</td><td>${esc(p.leases?.units?.reference)}</td><td>${fcfa(p.amount)}</td><td>${esc(p.method)}</td>
+   <td>${esc(p.receipts?.number||p.receipts?.[0]?.number)||'—'}</td><td>${p.status==='annule'?'<span class="tag ko">Annulé</span>':'<span class="tag ok">Valide</span>'}</td></tr>`).join('')}</table>`:'<p>Aucun paiement.</p>'}
+   <p style="color:#667;font-size:13px">Pour enregistrer un paiement, ouvrez la fiche du locataire.</p></div>`}
+
+sb.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY'){const p=prompt('Nouveau mot de passe (8 caractères minimum) :');if(p&&p.length>=8)sb.auth.updateUser({password:p}).then(r=>r.error?toast(r.error.message,true):toast('Mot de passe modifié.'))}});
+boot();
+</script>
+</body>
+</html>
